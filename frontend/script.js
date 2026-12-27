@@ -4,7 +4,7 @@
 // Includes interactive disaster simulations
 // ==========================================
 
-const API_BASE = "http://127.0.0.1:5000/api";
+const API_BASE = "https://disastersafe-mjzb.onrender.com/api";
 const $ = (id) => document.getElementById(id);
 
 function escapeHTML(value) {
