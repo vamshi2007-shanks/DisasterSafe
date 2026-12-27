@@ -10,14 +10,17 @@ from database import init_db, get_db_connection
 
 app = Flask(__name__)
 
-ADMIN_KEY = os.environ.get(
-    "DISASTERSAFE_ADMIN_KEY",
-    "492007"
-)
+# ---------------- CONFIGURATION ----------------
+
+ADMIN_KEY = os.environ.get("DISASTERSAFE_ADMIN_KEY")
 
 ALLOWED_ORIGINS = [
     "http://127.0.0.1:5500",
-    "http://localhost:5500"
+    "http://localhost:5500",
+    os.environ.get(
+        "FRONTEND_ORIGIN",
+        "https://disastersafe-83lv.netlify.app"
+    ).rstrip("/")
 ]
 
 VALID_SEVERITIES = ["Moderate", "High", "Critical"]
@@ -33,14 +36,13 @@ def add_cors_headers(response):
 
     if origin in ALLOWED_ORIGINS:
         response.headers["Access-Control-Allow-Origin"] = origin
-
-    response.headers["Access-Control-Allow-Headers"] = (
-        "Content-Type, X-Admin-Key"
-    )
-    response.headers["Access-Control-Allow-Methods"] = (
-        "GET, POST, PATCH, DELETE, OPTIONS"
-    )
-    response.headers["Access-Control-Allow-Credentials"] = "true"
+        response.headers["Vary"] = "Origin"
+        response.headers["Access-Control-Allow-Headers"] = (
+            "Content-Type, X-Admin-Key"
+        )
+        response.headers["Access-Control-Allow-Methods"] = (
+            "GET, POST, PATCH, DELETE, OPTIONS"
+        )
 
     return response
 
@@ -53,6 +55,12 @@ def admin_required(func):
 
         if request.method == "OPTIONS":
             return "", 204
+
+        if not ADMIN_KEY:
+            return jsonify({
+                "success": False,
+                "message": "Admin security key is not configured."
+            }), 500
 
         key = request.headers.get("X-Admin-Key")
 
@@ -127,9 +135,6 @@ def get_alerts():
     return jsonify([dict(row) for row in rows])
 
 
-# Anyone can submit an alert.
-# It becomes public immediately and is labelled Unverified.
-
 @app.route("/api/alerts", methods=["POST"])
 def submit_public_alert():
 
@@ -174,14 +179,8 @@ def submit_public_alert():
 
         cursor = conn.execute("""
             INSERT INTO alerts (
-                title,
-                category,
-                message,
-                severity,
-                affected_area,
-                action,
-                source,
-                verification_status
+                title, category, message, severity,
+                affected_area, action, source, verification_status
             )
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """, (
@@ -240,14 +239,8 @@ def create_admin_alert():
 
         cursor = conn.execute("""
             INSERT INTO alerts (
-                title,
-                category,
-                message,
-                severity,
-                affected_area,
-                action,
-                source,
-                verification_status
+                title, category, message, severity,
+                affected_area, action, source, verification_status
             )
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """, (
@@ -485,11 +478,8 @@ def submit_report():
 
         cursor = conn.execute("""
             INSERT INTO reports (
-                reporter_name,
-                category,
-                location,
-                description,
-                status
+                reporter_name, category, location,
+                description, status
             )
             VALUES (?, ?, ?, ?, 'Pending')
         """, (
@@ -557,11 +547,9 @@ def update_report(report_id):
     })
 
 
-
 # ---------------- SURVIVAL RISK ANALYZER ----------------
 
 def fetch_weather_data(latitude, longitude):
-    """Fetch current weather and forecast from Open-Meteo."""
 
     params = urllib.parse.urlencode({
         "latitude": latitude,
@@ -593,7 +581,6 @@ def fetch_weather_data(latitude, longitude):
 
 
 def geocode_location(location):
-    """Convert a manually entered place into coordinates."""
 
     params = urllib.parse.urlencode({
         "name": location,
@@ -636,7 +623,6 @@ def analyzer_weather():
 
     try:
 
-        # GPS coordinates
         if latitude and longitude:
 
             latitude = float(latitude)
@@ -650,7 +636,6 @@ def analyzer_weather():
 
             place_name = "GPS selected location"
 
-        # Manually entered location
         elif location:
 
             if len(location) > 150:
@@ -682,7 +667,6 @@ def analyzer_weather():
             }), 400
 
         weather = fetch_weather_data(latitude, longitude)
-
         current = weather.get("current", {})
 
         return jsonify({
@@ -727,21 +711,25 @@ def analyzer_weather():
             )
         }), 503
 
+
+# ---------------- DATABASE INITIALIZATION ----------------
+
+init_db()
+
+
 # ---------------- START SERVER ----------------
 
 if __name__ == "__main__":
-
-    init_db()
 
     print("====================================")
     print("       DISASTERSAFE BACKEND")
     print("====================================")
     print("Database initialized successfully")
-    print("Server: http://127.0.0.1:5000")
+    print("Starting production-compatible server")
     print("====================================")
 
     app.run(
-        debug=True,
-        host="127.0.0.1",
-        port=5000
+        debug=False,
+        host="0.0.0.0",
+        port=int(os.environ.get("PORT", 5000))
     )
